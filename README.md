@@ -36,14 +36,19 @@ PILOT_RAW=/path/to/pilot/mat/files \
 scripts/run_pipeline.sh
 ```
 
-This runs every stage in order and writes results to `results/tables/`:
+This runs every stage in order, writes raw model output to
+`results/tables/*.txt` (not committed; regenerated on each run), and
+regenerates Figure 1 in `results/figures/`. Curated summaries of those
+outputs are the committed `results/tables/*.md` files.
 
 | Stage | Script | What it does |
 |---|---|---|
 | 1 | `scripts/01_parse_annotations.py` | Raw `.mat` -> per-video frame counts and bout lists |
 | 2 | `scripts/02_resolve_duplicates_and_exclude.py` | Applies `data/exclusions.csv`; refuses to run if it finds an unresolved duplicate video the table doesn't cover |
 | 3 | `scripts/03_winsorize.py` | Caps outlier values at Tukey's fence, per condition, consistently -- never deletes a row |
-| 4 | `scripts/04_fit_models.py` | Fits the negative binomial GEE model (cage-clustered, bias-corrected SEs) and reports incidence rate ratios |
+| 4 | `scripts/04_fit_models.py` | Fits the negative binomial GEE model (cage-clustered, bias-corrected SEs) and reports incidence rate ratios; `--interaction` adds the condition x day term |
+| 5 | `scripts/05_sensitivity_checks.py` | `truncate` (video-length sensitivity), `nonparametric` (Mann-Whitney U / Kruskal-Wallis H), `trend` (Page's L test across injury days) |
+| 6 | `scripts/06_describe_effects.py` | Absolute time in seconds per session by condition, to put IRRs in concrete terms |
 
 Each script can also be run on its own (see its `--help` / module
 docstring) -- `run_pipeline.sh` is just the documented, re-runnable chain
@@ -52,9 +57,11 @@ answer.
 
 ## Visualization
 
-`scripts/plot_raster.py` and `scripts/plot_cumulative.py` produce the
-frame-by-frame raster plots and cumulative behavior-time figures from the
-bout-level and metrics CSVs produced in stage 1.
+`scripts/plot_cage_trajectories.py` produces Figure 1 (per-cage
+trajectories across injury days). `scripts/plot_raster.py` and
+`scripts/plot_cumulative.py` produce the frame-by-frame raster plots and
+cumulative behavior-time figures from the bout-level and metrics CSVs
+produced in stage 1.
 
 ## Validation
 

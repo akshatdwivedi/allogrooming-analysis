@@ -10,3 +10,7 @@
 __pycache__/
 *.pyc
 tests/synthetic_data/
+
+# Raw model output written by scripts/run_pipeline.sh -- regenerated on every
+# run; curated summaries live alongside as results/tables/*.md.
+/results/tables/*.txt

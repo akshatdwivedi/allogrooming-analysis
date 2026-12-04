@@ -4,7 +4,7 @@ binomial GEE model (04_fit_models.py), formalized here as committed,
 re-runnable code rather than one-off analysis that only ever existed in a
 chat session.
 
-Two subcommands:
+Three subcommands:
 
   truncate      Re-derive per-video behavior counts from the raw .mat files,
                 capping every video at a common frame-count window (to rule
@@ -19,12 +19,21 @@ Two subcommands:
                 of the GEE model. Also runs Kruskal-Wallis across days
                 within each condition, a genuine 3+ group use of the test.
 
+  trend         Page's L test for a monotonic trend across injury days,
+                within each condition, on cages with complete day coverage.
+                This is the test to use for temporal claims: unlike
+                Kruskal-Wallis across days, it treats the five days as
+                repeated measurements of the same cages, not independent
+                groups.
+
 Usage:
     python 05_sensitivity_checks.py truncate <raw_dir> --cutoff-frames 34078 \
         --out ../data/interim/pilot_truncated_metrics_by_file.csv
 
     python 05_sensitivity_checks.py nonparametric clean_combined.csv \
         --outcome allogrooming
+
+    python 05_sensitivity_checks.py trend clean_combined.csv --outcome allogrooming
 """
 import argparse
 import re
@@ -32,7 +41,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import kruskal, mannwhitneyu
+from scipy.stats import kruskal, mannwhitneyu, page_trend_test
 
 FPS = 30.0
 DAY_RE = re.compile(r"day\s*(\d+)", re.IGNORECASE)
@@ -120,6 +129,8 @@ def cmd_nonparametric(args):
     print(f"Kruskal-Wallis H={h:.3f}  p={p_kw:.4g}  (2 groups -- same question as Mann-Whitney, as a check)")
 
     if "day" in df.columns:
+        # Treats each day as an independent group, which the repeated-measures
+        # design violates; kept for reference, but use `trend` for temporal claims.
         print(f"\n=== Kruskal-Wallis across days, within each condition, {outcome} ===")
         for cond in sorted(df.condition.unique()):
             sub = df[df.condition == cond]
@@ -129,6 +140,25 @@ def cmd_nonparametric(args):
             h, p = kruskal(*groups)
             medians = [round(g.median(), 1) for g in groups]
             print(f"{cond:5s}  H={h:.3f}  p={p:.4g}  day medians: {medians}")
+
+
+def cmd_trend(args):
+    df = pd.read_csv(args.csv)
+    days = sorted(int(d) for d in df.day.unique())
+    coverage = df.groupby("cage").day.nunique()
+    complete = coverage[coverage == len(days)].index
+    dropped = sorted(int(c) for c in set(df.cage) - set(complete))
+    sub = df[df.cage.isin(complete)]
+    print(f"=== Page's L trend test across days {days}, {args.outcome} ===")
+    print(f"Complete-coverage cages: {len(complete)}; dropped for missing days: {dropped}")
+    for cond in sorted(sub.condition.unique()):
+        data = sub[sub.condition == cond].pivot(index="cage", columns="day", values=args.outcome)[days].values
+        n_days = len(days)
+        dec = page_trend_test(data, predicted_ranks=list(range(n_days, 0, -1)))
+        inc = page_trend_test(data, predicted_ranks=list(range(1, n_days + 1)))
+        means = [round(float(m) / FPS, 1) for m in data.mean(axis=0)]
+        print(f"{cond:5s} n_cages={data.shape[0]}  decreasing p={dec.pvalue:.4f}  increasing p={inc.pvalue:.4f}  "
+              f"day means (s): {means}")
 
 
 def main():
@@ -150,6 +180,11 @@ def main():
     n.add_argument("csv", type=Path)
     n.add_argument("--outcome", required=True)
     n.set_defaults(func=cmd_nonparametric)
+
+    tr = sub.add_parser("trend")
+    tr.add_argument("csv", type=Path)
+    tr.add_argument("--outcome", required=True)
+    tr.set_defaults(func=cmd_trend)
 
     args = ap.parse_args()
     args.func(args)
